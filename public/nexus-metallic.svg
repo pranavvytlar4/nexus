@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <!-- Padding around shape to prevent cutoff, black fill for metallic effect -->
+  <rect width="120" height="120" fill="transparent"/>
+  <!-- Nexus N logo shape: circle ring + N letterform -->
+  <circle cx="60" cy="60" r="46" fill="none" stroke="black" stroke-width="8"/>
+  <text x="60" y="76" font-family="Arial Black, Arial, sans-serif" font-size="52" font-weight="900" text-anchor="middle" fill="black">N</text>
+</svg>
