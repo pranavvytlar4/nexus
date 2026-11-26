@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { AppleEmojiPicker } from "@/components/ui/apple-emoji-picker";
 import { AnnouncementsSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 
 // Standard unicode emojis categorized
@@ -172,7 +173,7 @@ function CustomSelect({ value, onChange, options, placeholder = "Select option..
 }
 
 export default function AnnouncementsPage() {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const { guildId } = useParams();
 

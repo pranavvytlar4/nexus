@@ -6,6 +6,7 @@ import Link from "next/link";
 import GlareHover from "@/components/GlareHover/GlareHover";
 import ClickSpark from "@/components/ClickSpark/ClickSpark";
 import { ServerSelectorSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 
 function parseJwt(token: string): Record<string, any> | null {
@@ -149,7 +150,7 @@ function GuildSelectorInner() {
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   useEffect(() => {
     const tokenParam = searchParams.get("token");
@@ -166,9 +167,16 @@ function GuildSelectorInner() {
       setLoading(true);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 25000);
-      fetch(`${apiBase}/api/auth/callback?code=${codeParam}`, { signal: controller.signal })
-        .then((res) => {
-          if (!res.ok) throw new Error("Authentication failed");
+      fetch(`${apiBase}/api/auth/callback?code=${encodeURIComponent(codeParam)}`, { signal: controller.signal })
+        .then(async (res) => {
+          if (!res.ok) {
+            let detail = `Authentication failed (HTTP ${res.status})`;
+            try {
+              const body = await res.json();
+              if (body?.detail) detail = body.detail;
+            } catch {}
+            throw new Error(detail);
+          }
           return res.json();
         })
         .then((data) => {
@@ -183,9 +191,9 @@ function GuildSelectorInner() {
         })
         .catch((err) => {
           if (err.name === "AbortError") {
-            setError("The backend server is offline. Run: uvicorn backend.main:app --reload --port 8000");
+            setError(`Request timed out contacting backend via ${apiBase}.`);
           } else {
-            setError("Failed to authenticate with Discord: " + err.message);
+            setError(`Failed to authenticate with Discord: ${err.message} (via ${apiBase})`);
           }
           setLoading(false);
         })

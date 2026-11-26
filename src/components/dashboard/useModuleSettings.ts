@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { getApiBase } from "@/lib/api";
 
 export interface GuildChannel {
   id: string;
@@ -20,7 +21,7 @@ export function useModuleSettings<T extends Record<string, any>>(
   initialFallback: T,
   saveMethod: "PUT" | "POST" = "PUT"
 ) {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
   const [settings, setSettings] = useState<T | null>(null);
   const [channels, setChannels] = useState<GuildChannel[]>([]);
   const [roles, setRoles] = useState<GuildRole[]>([]);

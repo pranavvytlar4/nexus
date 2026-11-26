@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { CommandsListSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface Command {
   name: string;
@@ -38,7 +39,7 @@ export default function CommandsIndex() {
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    const apiBase = getApiBase();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25000);
     fetch(`${apiBase}/api/guilds/commands/list`, { signal: controller.signal })

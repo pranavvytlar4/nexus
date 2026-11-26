@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { LoggingPageSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface LogChannelConfig {
   log_type: string;
@@ -250,7 +251,7 @@ export default function LoggingDashboard() {
   const [logFilter, setLogFilter] = useState("");
   const [logSearch, setLogSearch] = useState("");
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const authHeaders = (): Record<string, string> => {
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;

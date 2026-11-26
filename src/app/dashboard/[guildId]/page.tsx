@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { GuildOverviewSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface Stats {
   member_count: number;
@@ -17,7 +18,7 @@ const QUICK_PREFIXES = ["!", "?", ".", "-", ">>", "~"];
 
 export default function ServerOverview() {
   const { guildId } = useParams();
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);

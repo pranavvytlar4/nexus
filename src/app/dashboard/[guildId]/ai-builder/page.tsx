@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { InlineListSkeleton, Skeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface HistoryLog {
   id: number;
@@ -16,7 +17,7 @@ interface HistoryLog {
 
 export default function AIBuilderConfig() {
   const { guildId } = useParams();
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const [prompt, setPrompt] = useState<string>("");
   const [customCategories, setCustomCategories] = useState<string>("5");

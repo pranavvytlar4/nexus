@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { PublicServersSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface PublicGuild {
   id: string;
@@ -29,12 +30,12 @@ function SpotlightCard({ children, className = "" }: { children: React.ReactNode
 }
 
 export default function PublicServers() {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
   const [servers, setServers] = useState<PublicGuild[]>([]);
   const [search, setSearch] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
+    const apiBase = getApiBase();
     fetch(`${apiBase}/api/guilds/public`)
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load public servers");

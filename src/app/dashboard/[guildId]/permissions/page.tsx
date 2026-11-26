@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PermissionsMatrixSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface DiscordRole {
   id: string;
@@ -61,7 +62,7 @@ const DANGEROUS_LIST = [
 
 export default function RolesPermissionsDashboard() {
   const { guildId } = useParams();
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const [roles, setRoles] = useState<DiscordRole[]>([]);
   const [audit, setAudit] = useState<PermissionAuditRes | null>(null);

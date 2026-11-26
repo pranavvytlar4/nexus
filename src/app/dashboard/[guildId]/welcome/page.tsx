@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { ModulePageSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 
 type MessageType = "message" | "embed" | "embed_and_text" | "custom_image";
@@ -163,7 +164,7 @@ export default function WelcomeConfig() {
     fields: false,
   });
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const authHeaders = (): Record<string, string> => {
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;

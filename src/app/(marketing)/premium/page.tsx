@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { getApiBase } from "@/lib/api";
 
 export default function PremiumUpgrade() {
   const [loginUrl, setLoginUrl] = useState<string>("");
 
   useEffect(() => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+    const apiBase = getApiBase();
     fetch(`${apiBase}/api/auth/login`)
       .then((res) => res.json())
       .then((data) => {

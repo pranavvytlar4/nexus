@@ -5,6 +5,7 @@ import { useParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import ClickSpark from "@/components/ClickSpark/ClickSpark";
 import { ModulePageSkeleton, Skeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 interface User {
   id: string;
@@ -82,7 +83,7 @@ export default function ServerDashboardLayout({ children }: { children: React.Re
   const [serverName, setServerName] = useState<string>("");
   const [serverIcon, setServerIcon] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState<boolean>(false);
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;

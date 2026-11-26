@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ModulePageSkeleton, TicketsTranscriptSkeleton } from "@/components/ui/skeleton";
+import { getApiBase } from "@/lib/api";
 
 type TicketType = {
   name: string;
@@ -186,7 +187,7 @@ export default function TicketConfig() {
   const [previewMode, setPreviewMode] = useState<"panel" | "welcome">("panel");
   const [previewTypeIndex, setPreviewTypeIndex] = useState<number>(-1);
 
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const apiBase = getApiBase();
 
   const authHeaders = (): Record<string, string> => {
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
