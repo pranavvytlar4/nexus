@@ -167,7 +167,11 @@ function GuildSelectorInner() {
       setLoading(true);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 25000);
-      fetch(`${apiBase}/api/auth/callback?code=${encodeURIComponent(codeParam)}`, { signal: controller.signal })
+      const callbackParams = new URLSearchParams({ code: codeParam });
+      if (typeof window !== "undefined") {
+        callbackParams.set("redirect_uri", `${window.location.origin}/dashboard`);
+      }
+      fetch(`${apiBase}/api/auth/callback?${callbackParams.toString()}`, { signal: controller.signal })
         .then(async (res) => {
           if (!res.ok) {
             let detail = `Authentication failed (HTTP ${res.status})`;
