@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 function resolveBackendBase(): string {
   const raw = (process.env.BACKEND_INTERNAL_URL || process.env.BACKEND_URL || "")
@@ -44,7 +45,7 @@ async function proxyRequest(req: NextRequest) {
       headers: forwardHeaders,
       body: hasBody && body && body.byteLength > 0 ? body : undefined,
       redirect: "follow",
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(10000),
     });
 
     const responseHeaders = new Headers();

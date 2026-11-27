@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import GlareHover from "@/components/GlareHover/GlareHover";
 import ClickSpark from "@/components/ClickSpark/ClickSpark";
@@ -156,7 +156,7 @@ function exchangeOAuthCodeOnce(apiBase: string, codeParam: string): Promise<stri
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  const timeout = setTimeout(() => controller.abort(), 15000);
 
   const promise = fetch(`${apiBase}/api/auth/callback?${callbackParams.toString()}`, {
     signal: controller.signal,
@@ -191,7 +191,6 @@ function exchangeOAuthCodeOnce(apiBase: string, codeParam: string): Promise<stri
 
 function GuildSelectorInner() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [guilds, setGuilds] = useState<Guild[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -200,109 +199,110 @@ function GuildSelectorInner() {
 
   useEffect(() => {
     let cancelled = false;
+    const guildsController = new AbortController();
+    let guildsTimeout: ReturnType<typeof setTimeout> | null = null;
 
-    const tokenParam = searchParams.get("token");
-    if (tokenParam) {
-      localStorage.setItem("nexus_token", tokenParam);
-      const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
-      localStorage.removeItem("nexus_login_redirect");
-      router.replace(redirectTo);
-      return;
-    }
-
-    const codeParam = searchParams.get("code");
-    if (codeParam) {
-      setLoading(true);
-      const alreadyDone =
-        typeof window !== "undefined" &&
-        Boolean(sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam)) &&
-        Boolean(localStorage.getItem("nexus_token"));
-
-      if (alreadyDone) {
-        const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
-        localStorage.removeItem("nexus_login_redirect");
-        router.replace(redirectTo);
-        return;
-      }
-
-      exchangeOAuthCodeOnce(apiBase, codeParam)
-        .then(() => {
-          if (cancelled) return;
+    async function initDashboard() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const tokenParam = params.get("token");
+        if (tokenParam) {
+          localStorage.setItem("nexus_token", tokenParam);
           const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
           localStorage.removeItem("nexus_login_redirect");
-          router.replace(redirectTo);
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          if (typeof window !== "undefined" && sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam) && localStorage.getItem("nexus_token")) {
-            const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
-            localStorage.removeItem("nexus_login_redirect");
+          if (redirectTo !== "/dashboard") {
             router.replace(redirectTo);
             return;
           }
-          if (err.name === "AbortError") {
-            setError(`Request timed out contacting backend via ${apiBase}.`);
-          } else {
-            setError(`Failed to authenticate with Discord: ${err.message} (via ${apiBase})`);
+          window.history.replaceState(null, "", "/dashboard");
+        }
+
+        const codeParam = params.get("code");
+        if (codeParam) {
+          setLoading(true);
+          const alreadyDone =
+            Boolean(sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam)) &&
+            Boolean(localStorage.getItem("nexus_token"));
+
+          if (!alreadyDone) {
+            await exchangeOAuthCodeOnce(apiBase, codeParam);
+            if (cancelled) return;
           }
-          setLoading(false);
-        });
 
-      return () => {
-        cancelled = true;
-      };
-    }
+          const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
+          localStorage.removeItem("nexus_login_redirect");
+          if (redirectTo !== "/dashboard") {
+            router.replace(redirectTo);
+            return;
+          }
+          window.history.replaceState(null, "", "/dashboard");
+        }
 
-    const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
-    if (!token) {
-      router.push("/");
-      return;
-    }
+        const token = localStorage.getItem("nexus_token");
+        if (!token) {
+          router.push("/");
+          return;
+        }
 
-    const payload = parseJwt(token);
-    if (payload) {
-      setUser({ id: payload.id, username: payload.username, avatar: payload.avatar ?? null });
-    }
+        const payload = parseJwt(token);
+        if (payload && !cancelled) {
+          setUser({ id: payload.id, username: payload.username, avatar: payload.avatar ?? null });
+        }
 
-    const authHeader = `Bearer ${token}`;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
-
-    async function loadGuilds() {
-      try {
+        guildsTimeout = setTimeout(() => guildsController.abort(), 15000);
         const guildsRes = await fetch(`${apiBase}/api/guilds/`, {
-          headers: { Authorization: authHeader },
-          signal: controller.signal,
+          headers: { Authorization: `Bearer ${token}` },
+          signal: guildsController.signal,
         });
+
         if (guildsRes.status === 401 || guildsRes.status === 400) {
           localStorage.removeItem("nexus_token");
           router.push("/");
           return;
         }
-        if (!guildsRes.ok) throw new Error("Failed to load manageable servers");
+        if (!guildsRes.ok) {
+          let detail = `Failed to load manageable servers (HTTP ${guildsRes.status})`;
+          try {
+            const body = await guildsRes.json();
+            if (body?.detail) detail = body.detail;
+          } catch {}
+          throw new Error(detail);
+        }
+
         const guildsData = await guildsRes.json();
-        if (!cancelled) setGuilds(guildsData);
+        if (!cancelled) {
+          setGuilds(guildsData);
+        }
       } catch (err: any) {
-        if (cancelled || err.name === "AbortError") {
-          if (err.name === "AbortError" && !cancelled) {
-            setError(`Could not connect to backend via ${apiBase}.`);
-          }
-        } else {
-          setError(err.message || "An error occurred while loading manageable servers");
+        if (cancelled) return;
+        const hasCompletedCode =
+          typeof window !== "undefined" &&
+          Boolean(new URLSearchParams(window.location.search).get("code")) &&
+          Boolean(
+            sessionStorage.getItem(
+              COMPLETED_CODE_PREFIX + (new URLSearchParams(window.location.search).get("code") || "")
+            )
+          ) &&
+          Boolean(localStorage.getItem("nexus_token"));
+
+        if (err?.name === "AbortError") {
+          setError(`Request timed out contacting backend via ${apiBase}. Verify Orihost server is running.`);
+        } else if (!hasCompletedCode) {
+          setError(`${err?.message || "Failed to connect"} (via ${apiBase})`);
         }
       } finally {
-        clearTimeout(timeout);
+        if (guildsTimeout) clearTimeout(guildsTimeout);
         if (!cancelled) setLoading(false);
       }
     }
 
-    loadGuilds();
+    initDashboard();
     return () => {
       cancelled = true;
-      clearTimeout(timeout);
-      controller.abort();
+      if (guildsTimeout) clearTimeout(guildsTimeout);
+      guildsController.abort();
     };
-  }, [searchParams, router, apiBase]);
+  }, [router, apiBase]);
 
   const handleLogout = () => {
     localStorage.removeItem("nexus_token");
