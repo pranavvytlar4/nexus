@@ -143,6 +143,52 @@ function GuildCard({
   );
 }
 
+const pendingCodeExchanges = new Map<string, Promise<string>>();
+const COMPLETED_CODE_PREFIX = "nexus_oauth_done:";
+
+function exchangeOAuthCodeOnce(apiBase: string, codeParam: string): Promise<string> {
+  const existing = pendingCodeExchanges.get(codeParam);
+  if (existing) return existing;
+
+  const callbackParams = new URLSearchParams({ code: codeParam });
+  if (typeof window !== "undefined") {
+    callbackParams.set("redirect_uri", `${window.location.origin}/dashboard`);
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+
+  const promise = fetch(`${apiBase}/api/auth/callback?${callbackParams.toString()}`, {
+    signal: controller.signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        let detail = `Authentication failed (HTTP ${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.detail) detail = body.detail;
+        } catch {}
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      if (!data?.token) {
+        throw new Error("No token returned");
+      }
+      if (typeof window !== "undefined") {
+        localStorage.setItem("nexus_token", data.token);
+        sessionStorage.setItem(COMPLETED_CODE_PREFIX + codeParam, "1");
+      }
+      return data.token as string;
+    })
+    .finally(() => {
+      clearTimeout(timeout);
+      pendingCodeExchanges.delete(codeParam);
+    });
+
+  pendingCodeExchanges.set(codeParam, promise);
+  return promise;
+}
+
 function GuildSelectorInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -153,6 +199,8 @@ function GuildSelectorInner() {
   const apiBase = getApiBase();
 
   useEffect(() => {
+    let cancelled = false;
+
     const tokenParam = searchParams.get("token");
     if (tokenParam) {
       localStorage.setItem("nexus_token", tokenParam);
@@ -165,44 +213,44 @@ function GuildSelectorInner() {
     const codeParam = searchParams.get("code");
     if (codeParam) {
       setLoading(true);
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
-      const callbackParams = new URLSearchParams({ code: codeParam });
-      if (typeof window !== "undefined") {
-        callbackParams.set("redirect_uri", `${window.location.origin}/dashboard`);
+      const alreadyDone =
+        typeof window !== "undefined" &&
+        Boolean(sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam)) &&
+        Boolean(localStorage.getItem("nexus_token"));
+
+      if (alreadyDone) {
+        const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
+        localStorage.removeItem("nexus_login_redirect");
+        router.replace(redirectTo);
+        return;
       }
-      fetch(`${apiBase}/api/auth/callback?${callbackParams.toString()}`, { signal: controller.signal })
-        .then(async (res) => {
-          if (!res.ok) {
-            let detail = `Authentication failed (HTTP ${res.status})`;
-            try {
-              const body = await res.json();
-              if (body?.detail) detail = body.detail;
-            } catch {}
-            throw new Error(detail);
-          }
-          return res.json();
+
+      exchangeOAuthCodeOnce(apiBase, codeParam)
+        .then(() => {
+          if (cancelled) return;
+          const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
+          localStorage.removeItem("nexus_login_redirect");
+          router.replace(redirectTo);
         })
-        .then((data) => {
-          if (data.token) {
-            localStorage.setItem("nexus_token", data.token);
+        .catch((err) => {
+          if (cancelled) return;
+          if (typeof window !== "undefined" && sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam) && localStorage.getItem("nexus_token")) {
             const redirectTo = localStorage.getItem("nexus_login_redirect") || "/dashboard";
             localStorage.removeItem("nexus_login_redirect");
             router.replace(redirectTo);
-          } else {
-            throw new Error("No token returned");
+            return;
           }
-        })
-        .catch((err) => {
           if (err.name === "AbortError") {
             setError(`Request timed out contacting backend via ${apiBase}.`);
           } else {
             setError(`Failed to authenticate with Discord: ${err.message} (via ${apiBase})`);
           }
           setLoading(false);
-        })
-        .finally(() => clearTimeout(timeout));
-      return;
+        });
+
+      return () => {
+        cancelled = true;
+      };
     }
 
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
@@ -233,20 +281,27 @@ function GuildSelectorInner() {
         }
         if (!guildsRes.ok) throw new Error("Failed to load manageable servers");
         const guildsData = await guildsRes.json();
-        setGuilds(guildsData);
+        if (!cancelled) setGuilds(guildsData);
       } catch (err: any) {
-        if (err.name === "AbortError") {
-          setError("Could not connect to the backend server on port 8000.");
+        if (cancelled || err.name === "AbortError") {
+          if (err.name === "AbortError" && !cancelled) {
+            setError(`Could not connect to backend via ${apiBase}.`);
+          }
         } else {
           setError(err.message || "An error occurred while loading manageable servers");
         }
       } finally {
         clearTimeout(timeout);
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     loadGuilds();
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [searchParams, router, apiBase]);
 
   const handleLogout = () => {
