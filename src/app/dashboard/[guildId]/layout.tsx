@@ -5,7 +5,17 @@ import { useParams, useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import ClickSpark from "@/components/ClickSpark/ClickSpark";
 import { ModulePageSkeleton, Skeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
+
+function parseJwtUser(token: string): User | null {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1]));
+    if (!payload?.id) return null;
+    return { id: payload.id, username: payload.username, avatar: payload.avatar ?? null };
+  } catch {
+    return null;
+  }
+}
 
 interface User {
   id: string;
@@ -86,49 +96,65 @@ export default function ServerDashboardLayout({ children }: { children: React.Re
   const apiBase = getApiBase();
 
   useEffect(() => {
+    let cancelled = false;
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
     if (!token) {
       router.push("/");
       return;
     }
 
+    const jwtUser = parseJwtUser(token);
+    if (jwtUser) {
+      setUser(jwtUser);
+    }
+
     const authHeader = `Bearer ${token}`;
-    setServerLoading(true);
+    const cacheKey = `nexus_guilds:${jwtUser?.id || "me"}`;
 
-    fetch(`${apiBase}/api/auth/me`, { headers: { Authorization: authHeader } })
-      .then((res) => {
-        if (!res.ok) throw new Error("Auth failed");
-        return res.json();
+    const applyGuildList = (guilds: any[]) => {
+      const currentGuild = guilds.find((g) => g.id === guildId);
+      if (currentGuild) {
+        setServerName(currentGuild.name);
+        setServerIcon(currentGuild.icon);
+        setIsOwner(Boolean(currentGuild.owner));
+        return true;
+      }
+      return false;
+    };
+
+    const cached = readSessionCache<any[]>(cacheKey, 120000);
+    if (Array.isArray(cached) && applyGuildList(cached)) {
+      setServerLoading(false);
+    } else {
+      setServerLoading(true);
+    }
+
+    fetchJsonWithCache<any[]>(cacheKey, `${apiBase}/api/guilds/`, { Authorization: authHeader }, 60000, 26000)
+      .then((guilds) => {
+        if (cancelled) return;
+        writeSessionCache(cacheKey, guilds);
+        if (!Array.isArray(guilds) || !applyGuildList(guilds)) {
+          setServerName(`Server #${guildId.slice(0, 6)}`);
+        }
       })
-      .then((data) => setUser(data))
-      .catch(() => {
-        localStorage.removeItem("nexus_token");
-        router.push("/");
-      });
-
-    fetch(`${apiBase}/api/guilds/`, { headers: { Authorization: authHeader } })
-      .then((res) => {
-        if (res.status === 401 || res.status === 400) {
+      .catch((err: any) => {
+        if (cancelled) return;
+        if (err?.status === 401 || err?.status === 400) {
           localStorage.removeItem("nexus_token");
           router.push("/");
-          throw new Error("Session expired");
+          return;
         }
-        return res.json();
-      })
-      .then((guilds: any) => {
-        if (Array.isArray(guilds)) {
-          const currentGuild = guilds.find((g) => g.id === guildId);
-          if (currentGuild) {
-            setServerName(currentGuild.name);
-            setServerIcon(currentGuild.icon);
-            setIsOwner(Boolean(currentGuild.owner));
-            return;
-          }
+        if (!cached) {
+          setServerName(`Server #${guildId.slice(0, 6)}`);
         }
-        setServerName(`Server #${guildId.slice(0, 6)}`);
       })
-      .catch(() => setServerName(`Server #${guildId.slice(0, 6)}`))
-      .finally(() => setServerLoading(false));
+      .finally(() => {
+        if (!cancelled) setServerLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [guildId, router, apiBase]);
 
   const allItems = MENU_GROUPS.flatMap((g) =>

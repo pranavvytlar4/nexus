@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
+export const preferredRegion = ["fra1", "cdg1", "lhr1"];
 
 function resolveBackendBase(): string {
   const raw = (process.env.BACKEND_INTERNAL_URL || process.env.BACKEND_URL || "")

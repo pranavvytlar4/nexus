@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache } from "@/lib/api";
 
 export interface GuildChannel {
   id: string;
@@ -39,11 +39,18 @@ export function useModuleSettings<T extends Record<string, any>>(
     if (!token || !guildId) return;
     const headers = { Authorization: `Bearer ${token}` };
 
+    const chCacheKey = `nexus_ch:${guildId}`;
+    const roleCacheKey = `nexus_roles:${guildId}`;
+    const cachedCh = readSessionCache<GuildChannel[]>(chCacheKey, 45000);
+    const cachedRoles = readSessionCache<GuildRole[]>(roleCacheKey, 45000);
+    if (Array.isArray(cachedCh)) setChannels(cachedCh);
+    if (Array.isArray(cachedRoles)) setRoles(cachedRoles.filter((r) => r.name !== "@everyone"));
+
     try {
-      const [modRes, chRes, roleRes] = await Promise.all([
+      const [modRes, chData, rData] = await Promise.all([
         fetch(`${apiBase}${endpointPath}`, { headers }),
-        fetch(`${apiBase}/api/guilds/${guildId}/channels`, { headers }),
-        fetch(`${apiBase}/api/guilds/${guildId}/roles`, { headers }),
+        fetchJsonWithCache<GuildChannel[]>(chCacheKey, `${apiBase}/api/guilds/${guildId}/channels`, headers, 45000).catch(() => null),
+        fetchJsonWithCache<GuildRole[]>(roleCacheKey, `${apiBase}/api/guilds/${guildId}/roles`, headers, 45000).catch(() => null),
       ]);
 
       if (modRes.ok) {
@@ -59,13 +66,11 @@ export function useModuleSettings<T extends Record<string, any>>(
         setSettings({ ...initialFallback });
       }
 
-      if (chRes.ok) {
-        const chData = await chRes.json();
-        setChannels(Array.isArray(chData) ? chData : []);
+      if (Array.isArray(chData)) {
+        setChannels(chData);
       }
-      if (roleRes.ok) {
-        const rData = await roleRes.json();
-        setRoles(Array.isArray(rData) ? rData.filter((r: GuildRole) => r.name !== "@everyone") : []);
+      if (Array.isArray(rData)) {
+        setRoles(rData.filter((r: GuildRole) => r.name !== "@everyone"));
       }
     } catch {
       setSettings((prev) => prev || { ...initialFallback });

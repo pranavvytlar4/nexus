@@ -6,7 +6,7 @@ import Link from "next/link";
 import GlareHover from "@/components/GlareHover/GlareHover";
 import ClickSpark from "@/components/ClickSpark/ClickSpark";
 import { ServerSelectorSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { clearSessionCachePrefix, fetchJsonWithCache, getApiBase, readSessionCache, ApiHttpError } from "@/lib/api";
 
 
 function parseJwt(token: string): Record<string, any> | null {
@@ -249,32 +249,31 @@ function GuildSelectorInner() {
           setUser({ id: payload.id, username: payload.username, avatar: payload.avatar ?? null });
         }
 
-        guildsTimeout = setTimeout(() => guildsController.abort(), 26000);
-        const guildsRes = await fetch(`${apiBase}/api/guilds/`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: guildsController.signal,
-        });
-
-        if (guildsRes.status === 401 || guildsRes.status === 400) {
-          localStorage.removeItem("nexus_token");
-          router.push("/");
-          return;
-        }
-        if (!guildsRes.ok) {
-          let detail = `Failed to load manageable servers (HTTP ${guildsRes.status})`;
-          try {
-            const body = await guildsRes.json();
-            if (body?.detail) detail = body.detail;
-          } catch {}
-          throw new Error(detail);
+        const guildsCacheKey = `nexus_guilds:${payload?.id || "me"}`;
+        const cachedGuilds = readSessionCache<Guild[]>(guildsCacheKey, 60000);
+        if (Array.isArray(cachedGuilds) && !cancelled) {
+          setGuilds(cachedGuilds);
+          setLoading(false);
         }
 
-        const guildsData = await guildsRes.json();
+        const guildsData = await fetchJsonWithCache<Guild[]>(
+          guildsCacheKey,
+          `${apiBase}/api/guilds/`,
+          { Authorization: `Bearer ${token}` },
+          60000,
+          26000
+        );
         if (!cancelled) {
           setGuilds(guildsData);
         }
       } catch (err: any) {
         if (cancelled) return;
+        if (err instanceof ApiHttpError && (err.status === 401 || err.status === 400)) {
+          localStorage.removeItem("nexus_token");
+          clearSessionCachePrefix("nexus_");
+          router.push("/");
+          return;
+        }
         const hasCompletedCode =
           typeof window !== "undefined" &&
           Boolean(new URLSearchParams(window.location.search).get("code")) &&
@@ -306,6 +305,7 @@ function GuildSelectorInner() {
 
   const handleLogout = () => {
     localStorage.removeItem("nexus_token");
+    clearSessionCachePrefix("nexus_");
     router.push("/");
   };
 
