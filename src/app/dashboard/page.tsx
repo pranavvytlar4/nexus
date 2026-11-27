@@ -218,11 +218,16 @@ function GuildSelectorInner() {
         }
 
         const codeParam = params.get("code");
+        const invitedGuildId = params.get("guild_id");
         if (codeParam) {
           setLoading(true);
+          if (invitedGuildId) {
+            clearSessionCachePrefix("nexus_guilds:");
+          }
+          const hasExistingToken = Boolean(localStorage.getItem("nexus_token"));
           const alreadyDone =
-            Boolean(sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam)) &&
-            Boolean(localStorage.getItem("nexus_token"));
+            (Boolean(invitedGuildId) && hasExistingToken) ||
+            (Boolean(sessionStorage.getItem(COMPLETED_CODE_PREFIX + codeParam)) && hasExistingToken);
 
           if (!alreadyDone) {
             await exchangeOAuthCodeOnce(apiBase, codeParam);
@@ -250,19 +255,35 @@ function GuildSelectorInner() {
         }
 
         const guildsCacheKey = `nexus_guilds:${payload?.id || "me"}`;
-        const cachedGuilds = readSessionCache<Guild[]>(guildsCacheKey, 60000);
+        const cachedGuilds = invitedGuildId ? null : readSessionCache<Guild[]>(guildsCacheKey, 60000);
         if (Array.isArray(cachedGuilds) && !cancelled) {
           setGuilds(cachedGuilds);
           setLoading(false);
         }
 
-        const guildsData = await fetchJsonWithCache<Guild[]>(
-          guildsCacheKey,
-          `${apiBase}/api/guilds/`,
-          { Authorization: `Bearer ${token}` },
-          60000,
-          26000
-        );
+        const guildQuery = new URLSearchParams();
+        if (typeof window !== "undefined") {
+          guildQuery.set("redirect_uri", `${window.location.origin}/dashboard`);
+        }
+        if (invitedGuildId) {
+          guildQuery.set("refresh", "1");
+        }
+        const guildsUrl = `${apiBase}/api/guilds/?${guildQuery.toString()}`;
+
+        const guildsData = invitedGuildId
+          ? await fetch(guildsUrl, { headers: { Authorization: `Bearer ${token}` } }).then(async (res) => {
+              if (!res.ok) throw new ApiHttpError(res.status, `Failed to load manageable servers (HTTP ${res.status})`);
+              const d = (await res.json()) as Guild[];
+              sessionStorage.setItem(guildsCacheKey, JSON.stringify({ ts: Date.now(), data: d }));
+              return d;
+            })
+          : await fetchJsonWithCache<Guild[]>(
+              guildsCacheKey,
+              guildsUrl,
+              { Authorization: `Bearer ${token}` },
+              60000,
+              26000
+            );
         if (!cancelled) {
           setGuilds(guildsData);
         }
@@ -418,9 +439,21 @@ function GuildSelectorInner() {
                 guild={g}
                 onManage={() => router.push(`/dashboard/${g.id}`)}
                 onSetup={() => {
-                  if (g.invite_link) {
-                    window.open(g.invite_link, "_blank", "noreferrer");
-                  }
+                  clearSessionCachePrefix("nexus_guilds:");
+                  const clientId = process.env.NEXT_PUBLIC_DISCORD_CLIENT_ID || "1519281991391121408";
+                  const redirectUri =
+                    typeof window !== "undefined"
+                      ? `${window.location.origin}/dashboard`
+                      : "https://nexus-three-self-55.vercel.app/dashboard";
+                  let target =
+                    g.invite_link ||
+                    `https://discord.com/oauth2/authorize?client_id=${clientId}&permissions=8&scope=bot%20applications.commands&guild_id=${g.id}&response_type=code`;
+                  try {
+                    const url = new URL(target);
+                    url.searchParams.set("redirect_uri", redirectUri);
+                    target = url.toString();
+                  } catch {}
+                  window.location.href = target;
                 }}
               />
             ))}

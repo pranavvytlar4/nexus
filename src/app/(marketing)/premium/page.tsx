@@ -8,7 +8,11 @@ export default function PremiumUpgrade() {
 
   useEffect(() => {
     const apiBase = getApiBase();
-    fetch(`${apiBase}/api/auth/login`)
+    const loginParams = new URLSearchParams();
+    if (typeof window !== "undefined") {
+      loginParams.set("redirect_uri", `${window.location.origin}/dashboard`);
+    }
+    fetch(`${apiBase}/api/auth/login?${loginParams.toString()}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.url) setLoginUrl(data.url);
