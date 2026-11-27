@@ -26,7 +26,8 @@ async function proxyRequest(req: NextRequest) {
     );
   }
 
-  const upstreamPath = req.nextUrl.pathname.replace(/^\/proxy-api/, "") || "/";
+  const rawUpstreamPath = req.nextUrl.pathname.replace(/^\/proxy-api/, "") || "/";
+  const upstreamPath = rawUpstreamPath === "/api/guilds" ? "/api/guilds/" : rawUpstreamPath;
   const targetUrl = `${backendBase}${upstreamPath}${req.nextUrl.search}`;
 
   const forwardHeaders = new Headers();
@@ -45,7 +46,7 @@ async function proxyRequest(req: NextRequest) {
       headers: forwardHeaders,
       body: hasBody && body && body.byteLength > 0 ? body : undefined,
       redirect: "follow",
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(22000),
     });
 
     const responseHeaders = new Headers();

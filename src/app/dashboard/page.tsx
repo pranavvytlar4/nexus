@@ -156,7 +156,7 @@ function exchangeOAuthCodeOnce(apiBase: string, codeParam: string): Promise<stri
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const timeout = setTimeout(() => controller.abort(), 26000);
 
   const promise = fetch(`${apiBase}/api/auth/callback?${callbackParams.toString()}`, {
     signal: controller.signal,
@@ -249,7 +249,7 @@ function GuildSelectorInner() {
           setUser({ id: payload.id, username: payload.username, avatar: payload.avatar ?? null });
         }
 
-        guildsTimeout = setTimeout(() => guildsController.abort(), 15000);
+        guildsTimeout = setTimeout(() => guildsController.abort(), 26000);
         const guildsRes = await fetch(`${apiBase}/api/guilds/`, {
           headers: { Authorization: `Bearer ${token}` },
           signal: guildsController.signal,
