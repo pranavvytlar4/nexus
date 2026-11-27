@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 interface Channel {
   id: string;
@@ -30,8 +30,19 @@ export default function DashboardLogsSettings() {
 
   useEffect(() => {
     if (guildId) {
-      setLoading(true);
-      Promise.all([loadLogChannel(), loadChannels()]).finally(() => setLoading(false));
+      const cachedCh = readSessionCache<Channel[]>(`nexus_ch:${guildId}`, 300000);
+      if (Array.isArray(cachedCh)) {
+        setChannels(cachedCh.filter((ch) => ch.type === 0));
+      }
+      const cachedLogCh = readSessionCache<{ channel_id?: string }>(`nexus_dashlog:${guildId}`, 180000);
+      if (cachedLogCh) {
+        if (cachedLogCh.channel_id) setSelectedChannelId(cachedLogCh.channel_id);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
+      loadLogChannel().finally(() => setLoading(false));
+      loadChannels();
     }
   }, [guildId]);
 
@@ -42,6 +53,7 @@ export default function DashboardLogsSettings() {
       });
       if (!res.ok) throw new Error("Failed to load log channel");
       const data = await res.json();
+      writeSessionCache(`nexus_dashlog:${guildId}`, data);
       if (data.channel_id) {
         setSelectedChannelId(data.channel_id);
       }
@@ -52,14 +64,13 @@ export default function DashboardLogsSettings() {
 
   async function loadChannels() {
     try {
-      const res = await fetch(`${apiBase}/api/guilds/${guildId}/channels`, {
-        headers: authHeaders(),
-      });
-      if (!res.ok) throw new Error("Failed to load channels");
-      const data = await res.json();
-      const textChannels = (data || []).filter(
-        (ch: Channel) => ch.type === 0
+      const data = await fetchJsonWithCache<Channel[]>(
+        `nexus_ch:${guildId}`,
+        `${apiBase}/api/guilds/${guildId}/channels`,
+        authHeaders(),
+        300000
       );
+      const textChannels = (data || []).filter((ch: Channel) => ch.type === 0);
       setChannels(textChannels);
     } catch (err) {
       console.error("Failed to load channels:", err);

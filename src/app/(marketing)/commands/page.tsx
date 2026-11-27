@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { CommandsListSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache } from "@/lib/api";
 
 interface Command {
   name: string;
@@ -40,23 +40,23 @@ export default function CommandsIndex() {
 
   useEffect(() => {
     const apiBase = getApiBase();
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
-    fetch(`${apiBase}/api/guilds/commands/list`, { signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to load commands");
-        return res.json();
-      })
+    const cached = readSessionCache<CommandModule[]>("nexus_public_commands", 300000);
+    if (Array.isArray(cached)) {
+      setModules(cached);
+      setLoading(false);
+    }
+    fetchJsonWithCache<CommandModule[]>(
+      "nexus_public_commands",
+      `${apiBase}/api/guilds/commands/list`,
+      {},
+      300000,
+      20000
+    )
       .then((data) => setModules(data))
-      .catch((err) => {
-        if (err.name !== "AbortError") {
-          console.warn("Backend unavailable, commands list could not be loaded.");
-        }
+      .catch(() => {
+        console.warn("Backend unavailable, commands list could not be loaded.");
       })
-      .finally(() => {
-        clearTimeout(timeout);
-        setLoading(false);
-      });
+      .finally(() => setLoading(false));
   }, []);
 
   // Filter commands

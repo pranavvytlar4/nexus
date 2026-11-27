@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ModulePageSkeleton, TicketsTranscriptSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 type TicketType = {
   name: string;
@@ -207,14 +207,22 @@ export default function TicketConfig() {
   }, [guildId, activeTab]);
 
   const loadAllData = async () => {
-    setLoading(true);
-    await Promise.all([
-      loadSettings(),
-      loadGuildMeta(),
-      loadTickets(),
-      loadAnalytics()
-    ]);
-    setLoading(false);
+    const cachedSettings = readSessionCache<any>(`nexus_ticket_settings:${guildId}`, 180000);
+    const cachedRoles = readSessionCache<any[]>(`nexus_roles:${guildId}`, 300000);
+    const cachedCh = readSessionCache<any[]>(`nexus_ch:${guildId}`, 300000);
+    if (Array.isArray(cachedRoles)) setRoles(cachedRoles);
+    if (Array.isArray(cachedCh)) setChannels(cachedCh);
+    if (cachedSettings) {
+      setSettings(cachedSettings);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    loadSettings().finally(() => setLoading(false));
+    loadGuildMeta();
+    loadTickets();
+    loadAnalytics();
   };
 
   async function loadSettings() {
@@ -224,6 +232,7 @@ export default function TicketConfig() {
       });
       if (res.ok) {
         const data = await res.json();
+        writeSessionCache(`nexus_ticket_settings:${guildId}`, data.settings);
         setSettings(data.settings);
       }
     } catch (err) {
@@ -233,12 +242,12 @@ export default function TicketConfig() {
 
   async function loadGuildMeta() {
     try {
-      const [rolesRes, chansRes] = await Promise.all([
-        fetch(`${apiBase}/api/guilds/${guildId}/roles`, { headers: authHeaders() }),
-        fetch(`${apiBase}/api/guilds/${guildId}/channels`, { headers: authHeaders() })
+      const [rolesData, chansData] = await Promise.all([
+        fetchJsonWithCache<any[]>(`nexus_roles:${guildId}`, `${apiBase}/api/guilds/${guildId}/roles`, authHeaders(), 300000).catch(() => null),
+        fetchJsonWithCache<any[]>(`nexus_ch:${guildId}`, `${apiBase}/api/guilds/${guildId}/channels`, authHeaders(), 300000).catch(() => null),
       ]);
-      if (rolesRes.ok) setRoles(await rolesRes.json());
-      if (chansRes.ok) setChannels(await chansRes.json());
+      if (Array.isArray(rolesData)) setRoles(rolesData);
+      if (Array.isArray(chansData)) setChannels(chansData);
     } catch (err) {
       console.error("Failed to fetch server meta:", err);
     }

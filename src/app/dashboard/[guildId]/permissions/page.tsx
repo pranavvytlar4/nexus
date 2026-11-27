@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { PermissionsMatrixSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 interface DiscordRole {
   id: string;
@@ -74,35 +74,37 @@ export default function RolesPermissionsDashboard() {
   const loadData = async () => {
     const token = localStorage.getItem("nexus_token");
     if (!token) return;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const cachedRoles = readSessionCache<DiscordRole[]>(`nexus_perm_roles:${guildId}`, 120000);
+    const cachedAudit = readSessionCache<PermissionAuditRes>(`nexus_perm_audit:${guildId}`, 120000);
+    const cachedLogs = readSessionCache<AuditLog[]>(`nexus_perm_logs:${guildId}`, 120000);
+    if (cachedRoles) setRoles(cachedRoles);
+    if (cachedAudit) setAudit(cachedAudit);
+    if (cachedLogs) setLogs(cachedLogs);
+    if (cachedRoles && cachedAudit) setLoading(false);
 
     try {
-      // 1. Get Roles Matrix
-      const rolesRes = await fetch(`${apiBase}/api/permissions/roles/${guildId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const [rolesRes, auditRes, logRes] = await Promise.all([
+        fetch(`${apiBase}/api/permissions/roles/${guildId}`, { headers }),
+        fetch(`${apiBase}/api/permissions/audit/${guildId}`, { headers }),
+        fetch(`${apiBase}/api/permissions/audit-log/${guildId}`, { headers }),
+      ]);
       if (rolesRes.ok) {
         const rolesData = await rolesRes.json();
+        writeSessionCache(`nexus_perm_roles:${guildId}`, rolesData);
         setRoles(rolesData);
       }
-
-      // 2. Get Audit Report
-      const auditRes = await fetch(`${apiBase}/api/permissions/audit/${guildId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
       if (auditRes.ok) {
         const auditData = await auditRes.json();
+        writeSessionCache(`nexus_perm_audit:${guildId}`, auditData);
         setAudit(auditData);
       }
-
-      // 3. Get Audit Log History
-      const logRes = await fetch(`${apiBase}/api/permissions/audit-log/${guildId}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
       if (logRes.ok) {
         const logData = await logRes.json();
+        writeSessionCache(`nexus_perm_logs:${guildId}`, logData);
         setLogs(logData);
       }
-
     } catch (err) {
       console.error("Failed to load permissions audit dashboard:", err);
     } finally {

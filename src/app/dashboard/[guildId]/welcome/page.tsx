@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { ModulePageSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 
 type MessageType = "message" | "embed" | "embed_and_text" | "custom_image";
@@ -173,6 +173,17 @@ export default function WelcomeConfig() {
 
   useEffect(() => {
     if (guildId) {
+      const cached = readSessionCache<any>(`nexus_welcome_settings:${guildId}`, 180000);
+      const cachedCh = readSessionCache<Channel[]>(`nexus_ch:${guildId}`, 300000);
+      const cachedRoles = readSessionCache<Role[]>(`nexus_roles:${guildId}`, 300000);
+      if (Array.isArray(cachedCh)) setChannels(cachedCh.filter((c) => c.type === 0 || c.type === 5));
+      if (Array.isArray(cachedRoles)) setRoles(cachedRoles.filter((r) => r.id !== guildId));
+      if (cached) {
+        setSettings(cached.settings);
+        setIsPremium(cached.is_premium || false);
+        setChannelWarning(cached.channel_warning || null);
+      }
+
       loadSettings();
       loadChannels();
       loadRoles();
@@ -186,12 +197,13 @@ export default function WelcomeConfig() {
       });
       if (!res.ok) throw new Error("Failed to load settings");
       const data = await res.json();
+      writeSessionCache(`nexus_welcome_settings:${guildId}`, data);
       setSettings(data.settings);
       setIsPremium(data.is_premium || false);
       setChannelWarning(data.channel_warning || null);
     } catch (err) {
       console.error("Failed to load welcome settings:", err);
-      setSettings({
+      setSettings((prev) => prev || {
         guild_id: guildId || "",
         enabled: false,
         message_type: "message",
@@ -216,12 +228,13 @@ export default function WelcomeConfig() {
 
   async function loadChannels() {
     try {
-      const res = await fetch(`${apiBase}/api/guilds/${guildId}/channels`, {
-        headers: authHeaders() as HeadersInit,
-      });
-      if (!res.ok) throw new Error("Failed to load channels");
-      const data = await res.json();
-      setChannels(data.filter((c: Channel) => c.type === 0 || c.type === 5));
+      const data = await fetchJsonWithCache<Channel[]>(
+        `nexus_ch:${guildId}`,
+        `${apiBase}/api/guilds/${guildId}/channels`,
+        authHeaders(),
+        300000
+      );
+      setChannels((data || []).filter((c: Channel) => c.type === 0 || c.type === 5));
     } catch (err) {
       console.error("Failed to load channels:", err);
     }
@@ -229,12 +242,13 @@ export default function WelcomeConfig() {
 
   async function loadRoles() {
     try {
-      const res = await fetch(`${apiBase}/api/guilds/${guildId}/roles`, {
-        headers: authHeaders() as HeadersInit,
-      });
-      if (!res.ok) throw new Error("Failed to load roles");
-      const data = await res.json();
-      setRoles(data.filter((r: Role) => r.id !== guildId));
+      const data = await fetchJsonWithCache<Role[]>(
+        `nexus_roles:${guildId}`,
+        `${apiBase}/api/guilds/${guildId}/roles`,
+        authHeaders(),
+        300000
+      );
+      setRoles((data || []).filter((r: Role) => r.id !== guildId));
     } catch (err) {
       console.error("Failed to load roles:", err);
     }

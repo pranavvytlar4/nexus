@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { LoggingPageSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 interface LogChannelConfig {
   log_type: string;
@@ -260,10 +260,23 @@ export default function LoggingDashboard() {
 
   useEffect(() => {
     if (guildId) {
-      setInitialLoading(true);
-      Promise.all([loadLoggingSettings(), loadChannels(), loadRoles(), loadLogEntries()]).finally(() =>
-        setInitialLoading(false)
-      );
+      const cached = readSessionCache<any>(`nexus_log_settings:${guildId}`, 180000);
+      const cachedCh = readSessionCache<Channel[]>(`nexus_ch:${guildId}`, 300000);
+      const cachedRoles = readSessionCache<Role[]>(`nexus_roles:${guildId}`, 300000);
+      if (Array.isArray(cachedCh)) setChannels(cachedCh.filter((c) => c.type === 0 || c.type === 4));
+      if (Array.isArray(cachedRoles)) setRoles(cachedRoles);
+      if (cached) {
+        setSettings(cached.settings);
+        setChannelsConfig(cached.channels);
+        setInitialLoading(false);
+      } else {
+        setInitialLoading(true);
+      }
+
+      loadLoggingSettings().finally(() => setInitialLoading(false));
+      loadChannels();
+      loadRoles();
+      loadLogEntries();
     }
   }, [guildId]);
 
@@ -280,6 +293,7 @@ export default function LoggingDashboard() {
       });
       if (!res.ok) throw new Error("Failed to load logging settings");
       const data = await res.json();
+      writeSessionCache(`nexus_log_settings:${guildId}`, data);
       setSettings(data.settings);
       setChannelsConfig(data.channels);
     } catch (err) {
@@ -290,13 +304,13 @@ export default function LoggingDashboard() {
 
   async function loadChannels() {
     try {
-      const res = await fetch(`${apiBase}/api/guilds/${guildId}/channels`, {
-        headers: authHeaders() as HeadersInit,
-      });
-      if (!res.ok) throw new Error("Failed to load channels");
-      const data = await res.json();
-      // Filter text channels
-      setChannels(data.filter((c: Channel) => c.type === 0 || c.type === 4));
+      const data = await fetchJsonWithCache<Channel[]>(
+        `nexus_ch:${guildId}`,
+        `${apiBase}/api/guilds/${guildId}/channels`,
+        authHeaders(),
+        300000
+      );
+      setChannels((data || []).filter((c: Channel) => c.type === 0 || c.type === 4));
     } catch (err) {
       console.error(err);
     }
@@ -304,12 +318,13 @@ export default function LoggingDashboard() {
 
   async function loadRoles() {
     try {
-      const res = await fetch(`${apiBase}/api/guilds/${guildId}/roles`, {
-        headers: authHeaders() as HeadersInit,
-      });
-      if (!res.ok) throw new Error("Failed to load roles");
-      const data = await res.json();
-      setRoles(data);
+      const data = await fetchJsonWithCache<Role[]>(
+        `nexus_roles:${guildId}`,
+        `${apiBase}/api/guilds/${guildId}/roles`,
+        authHeaders(),
+        300000
+      );
+      setRoles(data || []);
     } catch (err) {
       console.error(err);
     }

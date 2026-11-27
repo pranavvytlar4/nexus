@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { fetchJsonWithCache, getApiBase, readSessionCache } from "@/lib/api";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 export interface GuildChannel {
   id: string;
@@ -22,6 +22,9 @@ export function useModuleSettings<T extends Record<string, any>>(
   saveMethod: "PUT" | "POST" = "PUT"
 ) {
   const apiBase = getApiBase();
+  const fallbackRef = useRef(initialFallback);
+  fallbackRef.current = initialFallback;
+
   const [settings, setSettings] = useState<T | null>(null);
   const [channels, setChannels] = useState<GuildChannel[]>([]);
   const [roles, setRoles] = useState<GuildRole[]>([]);
@@ -38,43 +41,61 @@ export function useModuleSettings<T extends Record<string, any>>(
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
     if (!token || !guildId) return;
     const headers = { Authorization: `Bearer ${token}` };
+    const fallback = fallbackRef.current;
 
+    const modCacheKey = `nexus_mod:${endpointPath}`;
     const chCacheKey = `nexus_ch:${guildId}`;
     const roleCacheKey = `nexus_roles:${guildId}`;
-    const cachedCh = readSessionCache<GuildChannel[]>(chCacheKey, 45000);
-    const cachedRoles = readSessionCache<GuildRole[]>(roleCacheKey, 45000);
+
+    const applyModulePayload = (data: any) => {
+      const s = data?.settings ? { ...fallback, ...data.settings } : { ...fallback, ...data };
+      setSettings(s);
+      setIsOwner(Boolean(data?.is_owner));
+      setCanEdit(data?.can_edit !== undefined ? Boolean(data.can_edit) : true);
+      setIsPremium(Boolean(data?.is_premium));
+      setChannelWarning(data?.channel_warning || null);
+      setExtraMeta(data || {});
+    };
+
+    const cachedMod = readSessionCache<any>(modCacheKey, 180000);
+    if (cachedMod) {
+      applyModulePayload(cachedMod);
+    }
+    const cachedCh = readSessionCache<GuildChannel[]>(chCacheKey, 300000);
     if (Array.isArray(cachedCh)) setChannels(cachedCh);
+    const cachedRoles = readSessionCache<GuildRole[]>(roleCacheKey, 300000);
     if (Array.isArray(cachedRoles)) setRoles(cachedRoles.filter((r) => r.name !== "@everyone"));
 
-    try {
-      const [modRes, chData, rData] = await Promise.all([
-        fetch(`${apiBase}${endpointPath}`, { headers }),
-        fetchJsonWithCache<GuildChannel[]>(chCacheKey, `${apiBase}/api/guilds/${guildId}/channels`, headers, 45000).catch(() => null),
-        fetchJsonWithCache<GuildRole[]>(roleCacheKey, `${apiBase}/api/guilds/${guildId}/roles`, headers, 45000).catch(() => null),
-      ]);
+    // Fetch module settings independently so channels/roles never block page rendering
+    const modController = new AbortController();
+    const modTimer = setTimeout(() => modController.abort(), 18000);
+    fetch(`${apiBase}${endpointPath}`, { headers, signal: modController.signal })
+      .then(async (modRes) => {
+        if (modRes.ok) {
+          const data = await modRes.json();
+          writeSessionCache(modCacheKey, data);
+          applyModulePayload(data);
+        } else {
+          setSettings((prev) => prev || { ...fallback });
+        }
+      })
+      .catch(() => {
+        setSettings((prev) => prev || { ...fallback });
+      })
+      .finally(() => clearTimeout(modTimer));
 
-      if (modRes.ok) {
-        const data = await modRes.json();
-        const s = data.settings ? { ...initialFallback, ...data.settings } : { ...initialFallback, ...data };
-        setSettings(s);
-        setIsOwner(Boolean(data.is_owner));
-        setCanEdit(data.can_edit !== undefined ? Boolean(data.can_edit) : true);
-        setIsPremium(Boolean(data.is_premium));
-        setChannelWarning(data.channel_warning || null);
-        setExtraMeta(data);
-      } else {
-        setSettings({ ...initialFallback });
-      }
+    // Fetch channels & roles concurrently in background with 5-minute shared session cache
+    fetchJsonWithCache<GuildChannel[]>(chCacheKey, `${apiBase}/api/guilds/${guildId}/channels`, headers, 300000)
+      .then((chData) => {
+        if (Array.isArray(chData)) setChannels(chData);
+      })
+      .catch(() => {});
 
-      if (Array.isArray(chData)) {
-        setChannels(chData);
-      }
-      if (Array.isArray(rData)) {
-        setRoles(rData.filter((r: GuildRole) => r.name !== "@everyone"));
-      }
-    } catch {
-      setSettings((prev) => prev || { ...initialFallback });
-    }
+    fetchJsonWithCache<GuildRole[]>(roleCacheKey, `${apiBase}/api/guilds/${guildId}/roles`, headers, 300000)
+      .then((rData) => {
+        if (Array.isArray(rData)) setRoles(rData.filter((r: GuildRole) => r.name !== "@everyone"));
+      })
+      .catch(() => {});
   }, [apiBase, endpointPath, guildId]);
 
   useEffect(() => {
@@ -101,7 +122,22 @@ export function useModuleSettings<T extends Record<string, any>>(
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.settings) setSettings({ ...initialFallback, ...data.settings });
+        const modCacheKey = `nexus_mod:${endpointPath}`;
+        if (data.settings) {
+          const merged = { ...fallbackRef.current, ...data.settings };
+          setSettings(merged);
+          writeSessionCache(modCacheKey, {
+            ...extraMeta,
+            ...data,
+            settings: merged,
+          });
+        } else {
+          writeSessionCache(modCacheKey, {
+            ...extraMeta,
+            ...data,
+            settings: payload,
+          });
+        }
         setSaveStatus("success");
         setTimeout(() => setSaveStatus(null), 3500);
         return true;

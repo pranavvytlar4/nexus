@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { InlineListSkeleton, Skeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 interface HistoryLog {
   id: number;
@@ -42,21 +42,30 @@ export default function AIBuilderConfig() {
       return;
     }
 
-    setLoadingHistory(true);
+    const cacheKey = `nexus_aibuilder_hist:${guildId}`;
+    const cached = readSessionCache<HistoryLog[]>(cacheKey, 120000);
+    if (Array.isArray(cached)) {
+      setHistory(cached);
+      setLoadingHistory(false);
+    } else {
+      setLoadingHistory(true);
+    }
+
     fetch(`${apiBase}/api/ai-builder/history/${guildId}`, {
       headers: { Authorization: `Bearer ${token}` }
     })
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
+          writeSessionCache(cacheKey, data);
           setHistory(data);
-        } else {
+        } else if (!cached) {
           setHistory([]);
         }
       })
       .catch((err) => {
         console.error("Failed to load history:", err);
-        setHistory([]);
+        if (!cached) setHistory([]);
       })
       .finally(() => setLoadingHistory(false));
   };

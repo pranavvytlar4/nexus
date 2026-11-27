@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { GuildOverviewSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 interface Stats {
   member_count: number;
@@ -32,30 +32,39 @@ export default function ServerOverview() {
   useEffect(() => {
     const token = typeof window !== "undefined" ? localStorage.getItem("nexus_token") : null;
     if (!token) return;
+    const headers = { Authorization: `Bearer ${token}` };
 
-    // Load stats
-    fetch(`${apiBase}/api/guilds/${guildId}/stats`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to load server stats");
-        return res.json();
-      })
+    const statsKey = `nexus_stats:${guildId}`;
+    const cachedStats = readSessionCache<Stats>(statsKey, 180000);
+    if (cachedStats) {
+      setStats(cachedStats);
+      setLoading(false);
+    }
+
+    const prefixKey = `nexus_prefix:${guildId}`;
+    const cachedPrefix = readSessionCache<{ prefix?: string }>(prefixKey, 180000);
+    if (cachedPrefix?.prefix) {
+      setPrefix(cachedPrefix.prefix);
+      setPrefixInput(cachedPrefix.prefix);
+    }
+
+    fetchJsonWithCache<Stats>(statsKey, `${apiBase}/api/guilds/${guildId}/stats`, headers, 120000)
       .then((data) => setStats(data))
-      .catch((err) => { console.error(err); setError(err.message); })
+      .catch((err) => {
+        console.error(err);
+        if (!cachedStats) setError(err.message);
+      })
       .finally(() => setLoading(false));
 
-    // Load current prefix
-    fetch(`${apiBase}/api/guilds/${guildId}/settings`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then((res) => res.ok ? res.json() : { prefix: "!" })
+    fetch(`${apiBase}/api/guilds/${guildId}/settings`, { headers })
+      .then((res) => (res.ok ? res.json() : { prefix: "!" }))
       .then((data) => {
+        writeSessionCache(prefixKey, data);
         setPrefix(data.prefix || "!");
         setPrefixInput(data.prefix || "!");
       })
       .catch(() => {});
-  }, [guildId]);
+  }, [guildId, apiBase]);
 
   const handleSavePrefix = async () => {
     const trimmed = prefixInput.trim();

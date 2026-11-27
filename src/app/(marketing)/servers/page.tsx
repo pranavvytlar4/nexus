@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { PublicServersSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache } from "@/lib/api";
 
 interface PublicGuild {
   id: string;
@@ -36,11 +36,18 @@ export default function PublicServers() {
 
   useEffect(() => {
     const apiBase = getApiBase();
-    fetch(`${apiBase}/api/guilds/public`)
-      .then((res) => {
-        if (!res.ok) throw new Error("Failed to load public servers");
-        return res.json();
-      })
+    const cached = readSessionCache<PublicGuild[]>("nexus_public_servers", 300000);
+    if (Array.isArray(cached)) {
+      setServers(cached);
+      setLoading(false);
+    }
+    fetchJsonWithCache<PublicGuild[]>(
+      "nexus_public_servers",
+      `${apiBase}/api/guilds/public`,
+      {},
+      300000,
+      20000
+    )
       .then((data) => setServers(data))
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));

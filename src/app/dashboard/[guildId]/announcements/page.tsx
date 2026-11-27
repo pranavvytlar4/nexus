@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { ColorPicker } from "@/components/ui/color-picker";
 import { AppleEmojiPicker } from "@/components/ui/apple-emoji-picker";
 import { AnnouncementsSkeleton } from "@/components/ui/skeleton";
-import { getApiBase } from "@/lib/api";
+import { fetchJsonWithCache, getApiBase, readSessionCache, writeSessionCache } from "@/lib/api";
 
 
 // Standard unicode emojis categorized
@@ -256,43 +256,58 @@ export default function AnnouncementsPage() {
   }, [guildId]);
 
   async function loadAllData() {
-    setLoading(true);
-    try {
-      const token = localStorage.getItem("nexus_token");
-      const headers = { Authorization: `Bearer ${token}` };
-
-      // Load channels
-      const resChannels = await fetch(`${apiBase}/api/guilds/${guildId}/channels`, { headers });
-      if (resChannels.ok) setChannels(await resChannels.json());
-
-      // Load roles
-      const resRoles = await fetch(`${apiBase}/api/guilds/${guildId}/roles`, { headers });
-      if (resRoles.ok) setRoles(await resRoles.json());
-
-      // Load custom server emojis
-      const resEmojis = await fetch(`${apiBase}/api/guilds/${guildId}/emojis`, { headers });
-      if (resEmojis.ok) setCustomEmojis(await resEmojis.json());
-
-      // Load module global settings
-      const resSettings = await fetch(`${apiBase}/api/guilds/${guildId}/announcements/settings`, { headers });
-      if (resSettings.ok) {
-        const data = await resSettings.json();
-        setEnabled(data.enabled);
-        setDefaultChannelId(data.default_channel_id || "");
-        setStaffRoleId(data.staff_role_id || "");
-        if (data.default_channel_id) {
-          setTargetChannels([data.default_channel_id]);
-        }
-      }
-
-      // Load logs
-      await loadLogs();
-    } catch (e) {
-      console.error(e);
-      showAlert("error", "Failed to retrieve configuration elements.");
-    } finally {
+    const token = localStorage.getItem("nexus_token");
+    if (!token) {
       setLoading(false);
+      return;
     }
+    const headers = { Authorization: `Bearer ${token}` };
+
+    const cachedCh = readSessionCache<GuildChannel[]>(`nexus_ch:${guildId}`, 300000);
+    const cachedRoles = readSessionCache<GuildRole[]>(`nexus_roles:${guildId}`, 300000);
+    const cachedSettings = readSessionCache<any>(`nexus_ann_settings:${guildId}`, 180000);
+    if (Array.isArray(cachedCh)) setChannels(cachedCh);
+    if (Array.isArray(cachedRoles)) setRoles(cachedRoles);
+    if (cachedSettings) {
+      setEnabled(cachedSettings.enabled);
+      setDefaultChannelId(cachedSettings.default_channel_id || "");
+      setStaffRoleId(cachedSettings.staff_role_id || "");
+      if (cachedSettings.default_channel_id) setTargetChannels([cachedSettings.default_channel_id]);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    fetch(`${apiBase}/api/guilds/${guildId}/announcements/settings`, { headers })
+      .then(async (resSettings) => {
+        if (resSettings.ok) {
+          const data = await resSettings.json();
+          writeSessionCache(`nexus_ann_settings:${guildId}`, data);
+          setEnabled(data.enabled);
+          setDefaultChannelId(data.default_channel_id || "");
+          setStaffRoleId(data.staff_role_id || "");
+          if (data.default_channel_id) setTargetChannels([data.default_channel_id]);
+        }
+      })
+      .catch((e) => {
+        console.error(e);
+        if (!cachedSettings) showAlert("error", "Failed to retrieve configuration elements.");
+      })
+      .finally(() => setLoading(false));
+
+    fetchJsonWithCache<GuildChannel[]>(`nexus_ch:${guildId}`, `${apiBase}/api/guilds/${guildId}/channels`, headers, 300000)
+      .then((d) => { if (Array.isArray(d)) setChannels(d); })
+      .catch(() => {});
+
+    fetchJsonWithCache<GuildRole[]>(`nexus_roles:${guildId}`, `${apiBase}/api/guilds/${guildId}/roles`, headers, 300000)
+      .then((d) => { if (Array.isArray(d)) setRoles(d); })
+      .catch(() => {});
+
+    fetchJsonWithCache<CustomEmoji[]>(`nexus_emojis:${guildId}`, `${apiBase}/api/guilds/${guildId}/emojis`, headers, 300000)
+      .then((d) => { if (Array.isArray(d)) setCustomEmojis(d); })
+      .catch(() => {});
+
+    loadLogs();
   }
 
   async function loadLogs() {
