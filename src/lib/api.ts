@@ -78,10 +78,11 @@ export async function fetchJsonWithCache<T>(
   url: string,
   headers: Record<string, string>,
   ttlMs = 45000,
-  timeoutMs = 24000
+  timeoutMs = 24000,
+  shouldCache?: (data: T) => boolean
 ): Promise<T> {
   const cached = readSessionCache<T>(cacheKey, ttlMs);
-  if (cached !== null) {
+  if (cached !== null && (!shouldCache || shouldCache(cached))) {
     return cached;
   }
 
@@ -104,7 +105,9 @@ export async function fetchJsonWithCache<T>(
         throw new ApiHttpError(res.status, detail);
       }
       const data = (await res.json()) as T;
-      writeSessionCache(cacheKey, data);
+      if (!shouldCache || shouldCache(data)) {
+        writeSessionCache(cacheKey, data);
+      }
       return data;
     })
     .finally(() => {

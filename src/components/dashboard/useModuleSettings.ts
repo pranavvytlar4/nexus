@@ -62,9 +62,11 @@ export function useModuleSettings<T extends Record<string, any>>(
       applyModulePayload(cachedMod);
     }
     const cachedCh = readSessionCache<GuildChannel[]>(chCacheKey, 300000);
-    if (Array.isArray(cachedCh)) setChannels(cachedCh);
+    if (Array.isArray(cachedCh) && cachedCh.length > 0) setChannels(cachedCh);
     const cachedRoles = readSessionCache<GuildRole[]>(roleCacheKey, 300000);
-    if (Array.isArray(cachedRoles)) setRoles(cachedRoles.filter((r) => r.name !== "@everyone"));
+    if (Array.isArray(cachedRoles) && cachedRoles.length > 0) {
+      setRoles(cachedRoles.filter((r) => r.name !== "@everyone"));
+    }
 
     // Fetch module settings independently so channels/roles never block page rendering
     const modController = new AbortController();
@@ -84,18 +86,48 @@ export function useModuleSettings<T extends Record<string, any>>(
       })
       .finally(() => clearTimeout(modTimer));
 
-    // Fetch channels & roles concurrently in background with 5-minute shared session cache
-    fetchJsonWithCache<GuildChannel[]>(chCacheKey, `${apiBase}/api/guilds/${guildId}/channels`, headers, 300000)
-      .then((chData) => {
-        if (Array.isArray(chData)) setChannels(chData);
-      })
-      .catch(() => {});
+    const fetchWithRetry = async <R,>(
+      key: string,
+      url: string,
+      apply: (d: R) => void,
+      label: string
+    ) => {
+      const nonEmptyArray = (d: R) => Array.isArray(d) && d.length > 0;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await fetchJsonWithCache<R>(key, url, headers, 300000, 24000, nonEmptyArray);
+          apply(data);
+          return;
+        } catch (err: any) {
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          setChannelWarning((prev) =>
+            prev || `Could not load server ${label} (${err?.message || "backend error"}). Refresh or verify Orihost is running.`
+          );
+        }
+      }
+    };
 
-    fetchJsonWithCache<GuildRole[]>(roleCacheKey, `${apiBase}/api/guilds/${guildId}/roles`, headers, 300000)
-      .then((rData) => {
+    // Fetch channels & roles concurrently with automatic retry & shared 5-minute session cache
+    fetchWithRetry<GuildChannel[]>(
+      chCacheKey,
+      `${apiBase}/api/guilds/${guildId}/channels`,
+      (chData) => {
+        if (Array.isArray(chData)) setChannels(chData);
+      },
+      "channels"
+    );
+
+    fetchWithRetry<GuildRole[]>(
+      roleCacheKey,
+      `${apiBase}/api/guilds/${guildId}/roles`,
+      (rData) => {
         if (Array.isArray(rData)) setRoles(rData.filter((r: GuildRole) => r.name !== "@everyone"));
-      })
-      .catch(() => {});
+      },
+      "roles"
+    );
   }, [apiBase, endpointPath, guildId]);
 
   useEffect(() => {
